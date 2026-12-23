@@ -1,0 +1,24 @@
+[Unit]
+Description=Bengi Laboratuvarı ajan servisi
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=@@KOK@@/ajan
+Environment=LAB_AYAR=@@KOK@@/ayar.json
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=HF_HUB_OFFLINE=1
+ExecStart=@@KOK@@/ajan/.venv/bin/uvicorn lab.ana:app --host 127.0.0.1 --port 7000 --no-access-log --log-level warning --timeout-graceful-shutdown 90 --timeout-keep-alive 75
+Restart=always
+RestartSec=3
+TimeoutStopSec=180
+LimitNOFILE=1048576
+TasksMax=infinity
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,73 @@
+{
+  "_aciklama": "Kurulumun sabitlediği sürümler. Değiştiren, provada dener.",
+  "vllm_imajlar": [
+    {
+      "imaj": "vllm/vllm-openai:v0.35.0",
+      "cuda": "13.2"
+    },
+    {
+      "imaj": "vllm/vllm-openai:v0.32.0-cu129",
+      "cuda": "12.9"
+    }
+  ],
+  "_vllm_not": "Sürücünün desteklediği en yüksek CUDA sürümüne göre ilk uyan imaj seçilir (nvidia-smi başlığındaki CUDA Version).",
+  "caddy_imaj": "caddy:2.11.9",
+  "searxng_imaj": "searxng/searxng:2026.12.22-3d7dbb6a3",
+  "deneme_imaj": "ubuntu:24.04",
+  "pip": {
+    "huggingface_hub": "2.8.0",
+    "hf-xet": "1.8.2",
+    "uv": "0.14.0"
+  },
+  "python_ajan": "3.12",
+  "npm": {
+    "three": {
+      "surum": "0.188.0",
+      "butunluk": "sha512-GaivmqgAanchd5Jcw3qV2BY6HwWjkJsYDIuG7MHFNAiVFqrJJjgUtZR+wfCNNIfoWb7pFGcI5nywzfeyvCamYg==",
+      "dosyalar": {
+        "build/three.module.js": "three/three.module.js",
+        "build/three.core.js": "three/three.core.js",
+        "examples/jsm/controls/OrbitControls.js": "three/OrbitControls.js",
+        "examples/jsm/controls/": "three/addons/controls/",
+        "examples/jsm/loaders/GLTFLoader.js": "three/addons/loaders/GLTFLoader.js",
+        "examples/jsm/loaders/STLLoader.js": "three/addons/loaders/STLLoader.js",
+        "examples/jsm/utils/": "three/addons/utils/"
+      }
+    },
+    "plotly.js-dist-min": {
+      "surum": "4.4.0",
+      "butunluk": "sha512-fDNnss2sNruUso6CKHhwX8twyOCdAB4b1FbVls8A1L6tg7tIpdEdOGaIBx9NF/d1szCxJvWB7WPn1l14htOQ4w==",
+      "dosyalar": {
+        "plotly.min.js": "plotly/plotly.min.js"
+      }
+    },
+    "3dmol": {
+      "surum": "3.0.0",
+      "butunluk": "sha512-GP7Q9w3zLe+MQh9M5uHWGpz8sTp23g9G0f+bCMGCchzy5/4TgjRMY7du+XWYYSNzu9YCJ1jUFJZYIM6ja0/c0Q==",
+      "dosyalar": {
+        "build/3Dmol-min.js": "3dmol/3Dmol-min.js"
+      }
+    },
+    "katex": {
+      "surum": "0.19.1",
+      "butunluk": "sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==",
+      "dosyalar": {
+        "dist/katex.min.js": "katex/katex.min.js",
+        "dist/katex.min.css": "katex/katex.min.css",
+        "dist/contrib/auto-render.min.js": "katex/auto-render.min.js",
+        "dist/fonts/": "katex/fonts/"
+      }
+    }
+  },
+  "llamacpp_imajlar": [
+    {
+      "imaj": "ghcr.io/ggml-org/llama.cpp:server-cuda13",
+      "cuda": "13.0"
+    },
+    {
+      "imaj": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+      "cuda": "12.4"
+    }
+  ],
+  "_llamacpp_not": "Sürücünün CUDA sürümüne uyan ilk imaj. Resmi etiketler kayar (sabit sürüm yok); ana model açılmazsa kurulum vLLM derlemesiz açılışa geçer."
+}

@@ -1,0 +1,33 @@
+# Bengi Laboratuvarı SearXNG ayarı (yalnız 127.0.0.1, ajanın web_ara aracı için). kurulum/adimlar/searxng.sh yazar.
+use_default_settings: true
+general:
+  instance_name: "Bengi Laboratuvarı"
+  enable_metrics: false
+server:
+  secret_key: "@@GIZLI@@"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+search:
+  safe_search: 0
+  autocomplete: ""
+  formats:
+    - html
+    - json
+outgoing:
+  request_timeout: 6.0
+  max_request_timeout: 12.0
+  pool_connections: 100
+  pool_maxsize: 20
+engines:
+  - name: wikipedia
+    disabled: false
+  - name: arxiv
+    disabled: false
+  - name: semantic scholar
+    disabled: false
+  - name: crossref
+    disabled: false
+  - name: google scholar
+    disabled: false

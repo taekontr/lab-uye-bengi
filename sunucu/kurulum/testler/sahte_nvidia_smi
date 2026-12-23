@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Testler için sahte nvidia-smi. SAHTE_VRAM_MB (varsayılan 97887), SAHTE_CUDA (13.2), SAHTE_HESAP (12.0).
+vram="${SAHTE_VRAM_MB:-97887}"; cuda="${SAHTE_CUDA:-13.2}"; hesap="${SAHTE_HESAP:-12.0}"
+ad="${SAHTE_GPU_AD:-NVIDIA RTX PRO 6000 Blackwell Server Edition}"
+case "$*" in
+  *-L*) echo "GPU 0: $ad (UUID: GPU-00000000-0000-0000-0000-000000000000)" ;;
+  *--query-gpu=name,memory.total,memory.used,driver_version,compute_cap*) echo "$ad, $vram, 1, 590.48.01, $hesap" ;;
+  *--query-gpu=memory.total,memory.used,utilization.gpu*) echo "$vram, 1, 0" ;;
+  *--query-gpu=memory.used,memory.total*) echo "1 MiB, $vram MiB" ;;
+  *) printf '+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 590.48.01              Driver Version: 590.48.01      CUDA Version: %s     |\n' "$cuda" ;;
+esac

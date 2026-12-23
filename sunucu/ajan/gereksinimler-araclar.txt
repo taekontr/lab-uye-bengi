@@ -1,0 +1,16 @@
+# Araçların çekirdek serviste (kum dışında) ihtiyaç duyduğu paketler.
+# Kurulum: pip install -r gereksinimler.txt -r gereksinimler-araclar.txt
+httpx>=0.27
+numpy>=1.26
+scipy>=1.11            # sabitler (CODATA)
+sympy>=1.12
+pint>=0.23             # birim, doğrulama katmanı (boyut denetimi)
+PyMuPDF>=1.24          # PDF metni ve sayfa görüntüsü (OCR için)
+beautifulsoup4>=4.12   # web_oku, dlmf
+h5py>=3.10             # HDF5 şema özeti
+# Yerel kum arka ucu (kum.arka = "yerel", geliştirme): çekirdek servisin kendi Python'unda çalışır
+jupyter_client>=8.6
+ipykernel>=6.29
+matplotlib-inline>=0.1.6
+# Testler
+reportlab>=4.0         # test PDF'i üretmek için

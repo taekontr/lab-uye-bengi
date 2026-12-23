@@ -1,0 +1,2 @@
+three 0.188.0 (MIT), plotly.js-strict-dist-min 4.4.0 (MIT), mathlive 0.111.4 (MIT). npm'den alındı, değiştirilmedi.
+Güncellemek: npm install three plotly.js-strict-dist-min mathlive ve aynı dosyaları kopyala.

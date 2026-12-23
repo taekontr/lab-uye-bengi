@@ -1,0 +1,37 @@
+# Bengi Laboratuvarı: herkese açık HTTPS ucu. kurulum/adimlar/caddy.sh @@ADRES@@ yerine sunucunun adını koyar.
+# Erişim günlüğü yok (log yönergesi bilerek konmadı). Sertifika otomatik (Let's Encrypt).
+{
+	admin localhost:2019
+	servers {
+		timeouts {
+			read_header 30s
+			idle 5m
+		}
+	}
+}
+
+@@ADRES@@ {
+	request_body {
+		max_size 260MB
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+	@vendor path /api/vendor/* /vendor/*
+	encode @vendor zstd gzip
+	@ajan path /api/* /onizle/* /vendor/*
+	handle @ajan {
+		reverse_proxy 127.0.0.1:7000 {
+			flush_interval -1
+			transport http {
+				dial_timeout 10s
+			}
+		}
+	}
+	handle {
+		respond "Bengi Laboratuvarı" 404
+	}
+}

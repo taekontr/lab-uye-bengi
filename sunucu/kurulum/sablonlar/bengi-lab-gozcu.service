@@ -1,0 +1,10 @@
+[Unit]
+Description=Bengi Laboratuvarı gözcüsü (sağlık denetimi, düşen servisi yeniden açma)
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=BENGI_LAB_KOK=@@KOK@@
+ExecStart=/usr/bin/python3 @@KOK@@/kurulum/gozcu.py
+TimeoutStartSec=55
+Nice=5

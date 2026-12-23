@@ -1,0 +1,46 @@
+{
+  "_aciklama": "Model aday listeleri (sırayla: var olan, bu GPU'da çalışan ve başka modeli kapattırmadan sığan ilk aday; yoksa sığan ilk aday) ve VRAM planı. Ana modelde önce sansürsüz adaylar, en sonda Qwen'in kendi sürümleri. Asıl kipte ayar.json'daki liste önce gelir; boşsa buradaki.",
+  "adaylar": {
+    "asil": {
+      "ana": ["orcarouter/Qwen3.8-27B-Uncensored-FP8", "huihui-ai/Huihui-Qwen3.8-27B-abliterated", "twolven/Qwen3.8-27B-abliterated-AWQ-MTP", "Qwen/Qwen3.8-27B-FP8", "Qwen/Qwen3-32B-FP8"],
+      "ispat": ["Goedel-LM/Goedel-Prover-V2-8B"],
+      "ocr": ["allenai/olmOCR-7B-0725-FP8"],
+      "koruma": ["Qwen/Qwen3Guard-Gen-4B", "Qwen/Qwen3Guard-Gen-0.6B"],
+      "gomme": ["Qwen/Qwen3-Embedding-0.6B"]
+    },
+    "deneme": {
+      "ana": ["orcarouter/Qwen3.8-27B-Uncensored-FP8", "twolven/Qwen3.8-27B-abliterated-AWQ-MTP", "sakamakismile/Huihui-Qwen3.8-27B-abliterated-NVFP4", "RedHatAI/Qwen3.8-27B-INT4", "Qwen/Qwen3-14B-AWQ", "Qwen/Qwen3-8B-FP8", "Qwen/Qwen3-8B"],
+      "koruma": ["Qwen/Qwen3Guard-Gen-0.6B"],
+      "gomme": ["Qwen/Qwen3-Embedding-0.6B"]
+    }
+  },
+  "zorunlu": ["ana", "koruma", "gomme"],
+  "paylar": {
+    "asil": {"ana": 0.60, "ispat": 0.13, "ocr": 0.10, "koruma": 0.035, "gomme": 0.035},
+    "deneme": {"ana": 0.80, "koruma": 0.05, "gomme": 0.05}
+  },
+  "butce": {"asil": 0.93, "deneme": 0.90},
+  "_butce_vram": "VRAM en az şu kadar GB ise bütçe bu olur (32 GB'lık kartta 27B modelin sığması için)",
+  "butce_vram": {"deneme": [[30, 0.94]]},
+  "baglam": {"ispat": 32768, "ocr": 16384, "koruma": 8192, "gomme": 8192},
+  "baglam_deneme": {"koruma": 4096, "gomme": 4096},
+  "es_zamanli": {"ispat": 16, "ocr": 8, "koruma": 16, "gomme": 32},
+  "ek_gb": {"ana": 3.0, "buyuk": 2.0, "kucuk": 1.2, "kucuk_hevesli": 0.8},
+  "ana_en_az_baglam": 32768,
+  "portlar": {"ana": 8000, "ispat": 8001, "ocr": 8002, "koruma": 8003, "gomme": 8004},
+  "gguf": {
+    "_aciklama": "motor=llamacpp iken ana model: adaylar sırayla (sansürsüz önce); her depoda nicem_sirasi'ndaki ilk, VRAM'e en az_baglam ile sığan dosya. kv_bayt_token: Qwen3.8 27B (16 tam dikkat katmanı, 4 KV başı, 256 boyut, f16).",
+    "adaylar": {
+      "asil": ["huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF", "unsloth/Qwen3.8-27B-GGUF"],
+      "deneme": ["huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF", "unsloth/Qwen3.8-27B-GGUF"]
+    },
+    "nicem_sirasi": ["Q8_0", "UD-Q8_K_XL", "Q6_K", "UD-Q6_K_XL", "Q5_K_M", "Q5_K", "UD-Q5_K_XL", "Q4_K_M", "Q4_K", "UD-Q4_K_XL", "IQ4_XS", "UD-IQ4_XS"],
+    "kv_bayt_token": 65536,
+    "ek_gb": 2.5,
+    "en_az_baglam": 32768,
+    "yuva_hedef": 65536,
+    "en_cok_paralel": 4,
+    "baglam_ust": 262144
+  },
+  "baslatma_sirasi": ["koruma", "gomme", "ana", "ispat", "ocr"]
+}
