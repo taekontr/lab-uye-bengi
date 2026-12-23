@@ -5,8 +5,8 @@ araştırma odası: üye soru sorar, kiralanan bir GPU sunucusundaki açık kayn
 doğrular, gerekirse internette arar, alt ajanlara iş bölüştürür, Lean ile ispat denetler ve 3B parça tasarlayabilir.
 Sohbetler ve dosyalar 15 dakikada bir Bengi'ye eşitlenir; sunucu kapanınca bir şey kaybolmaz.
 
-Bu depo, Bengi'nin ana deposundaki Laboratuvar dosyalarının birebir kopyasıdır (ana depo `taekontr/uye.bengi.org`,
-`main` @ `9f3bf7d`, 23 Aralık 2026). Ayrıntılı teknik belge: [docs/LABORATUVAR.md](docs/LABORATUVAR.md).
+Bu depo Bengi'nin ana deposundaki (`taekontr/uye.bengi.org`) Laboratuvar dosyalarından çıktı. Bengi, sunucunun kodunu
+bu depodan alacak şekilde ayarlanabilir (aşağıda "Bengi'ye bağlamak"). Ayrıntılı teknik belge: [docs/LABORATUVAR.md](docs/LABORATUVAR.md).
 
 ---
 
@@ -46,7 +46,8 @@ modeli (Qwen3Guard) mesajları okur. Bengi tarafındaki ayarlar `bengi/includes/
 | `kurulum/modeller.py`, `modeller.json` | Karta göre model seçimi ve GPU bellek planı. Ana model önce sansürsüz adaylardan seçilir; motor llama.cpp ya da vLLM. Açılmayan modelde sıradaki adaya geçer. |
 | `kurulum/doktor.py` | Kurulum doktoru: bir adım düşerse günlüğü Bengi'nin yapay zekasına sorar, yalnız güvenli bir listeden düzeltme seçtirir. |
 | `kurulum/saglik.py` | Kurulum sonu testleri (ana model, düşünme, araç çağrısı, uzun bağlam, kum, Lean, koruma, gömme, ajan, arama). |
-| `kurulum/kopru.py`, `gozcu.py`, `tunel.sh`, `kapat.sh` | Bengi'ye bildirim, nöbetçi (çöken servisi kaldırır, tünel adresini izler), Cloudflare tüneli, kapanış ve son eşitleme. |
+| `kurulum/kopru.py`, `gozcu.py`, `tunel.sh`, `kapat.sh` | Bengi'ye bildirim, nöbetçi (çöken servisi kaldırır, tünel adresini izler, Bengi'den gelen güncelleme isteğini başlatır), Cloudflare tüneli, kapanış ve son eşitleme. |
+| `kurulum/depo.py` | "Depodan güncelle": son kodu bu depodan indirir, `/opt/bengi-lab` altına koyar, değişen adımları yeniden kurar. |
 | `kurulum/surumler.json` | Sabitlenmiş sürümler (vLLM, llama.cpp, SearXNG, Caddy imajları). |
 | `ajan/lab/` | Ajan: `ajan.py` (sohbet döngüsü), `model.py` (model istemcisi), `koruma.py`, `dogrulama.py`, `sira.py` (sıra ve sınırlar), `esitleme.py` (Bengi'ye yedek), `araclar/`, `bilim/`, `cad/`, `lean/`, `kum/`, `dosya_hatti/`. |
 | `beceriler/` | Ajanın beceri yönergeleri (Lean ispatı, türetme denetimi, makale okuma, makine tasarımı vb.). |
@@ -68,7 +69,27 @@ modeli (Qwen3Guard) mesajları okur. Bengi tarafındaki ayarlar `bengi/includes/
 `bengi/` altındaki dosyalar Bengi'nin geri kalanına (oturum, veritabanı, tema) bağlıdır, tek başına çalışmaz. Burada
 okumak ve değişiklik hazırlamak için durur; Bengi'de geçerli olması için ana depoya alınması gerekir.
 
-## Kurulum: bu depodan
+## Bengi'ye bağlamak: kod buradan gelsin
+
+Bengi > Yönetim > Laboratuvar > Kur > **Gelişmiş > Kod deposu**:
+
+- **Depo:** `taekontr/lab-uye-bengi`
+- **Dal:** `main`
+- **Okuma anahtarı:** depo gizli olduğu için GitHub'da yalnız bu depoya okuma izni olan bir anahtar üret
+  (GitHub > Settings > Developer settings > Fine-grained tokens > Repository access: yalnız bu depo,
+  Permissions > Contents: Read-only) ve buraya yapıştır. Bengi'de saklanır, sayfada gösterilmez.
+
+**Kaydet ve dene**'ye basınca Bengi GitHub'a ulaşıp son commit'i gösterir. Bundan sonra:
+
+- **Kurulum** (Rehber formu, Kur sekmesindeki komut ya da aşağıdaki `kur.sh`) sunucunun kodunu bu depodaki `sunucu/`
+  klasöründen indirir. İndiremezse Bengi'deki kopyayı kullanır ve bunu kurulum ekranına yazar.
+- **Güncelleme:** kodu burada değiştirip `main`'e gönder, sonra Bengi > Yönetim > Laboratuvar > **Durum > Depodan güncelle**'ye
+  bas. Çalışan sunucu bir dakika içinde son kodu çeker, yalnız değişen parçaları yeniden kurar ve sağlık testini koşar.
+  İlerleme Kur sekmesinde görünür. SSH gerekmez.
+
+`bengi/` altındaki PHP dosyaları bu yoldan güncellenmez: Bengi'nin sayfaları ana depodan Plesk ile gelir.
+
+## Kurulum: SSH ile bu depodan
 
 > Bu yol, Bengi'de kurulum adresinin "yalnız ayar" seçeneği (`kur.php?...&bicim=ayar`) yayına alınınca çalışır.
 
@@ -94,7 +115,9 @@ sırrı, model ve motor seçimi). İlerleme Bengi'de Kur sekmesinde görünür. 
 Bengi'deki **Rehber** formu (Bengi sunucuya kendisi bağlanır) ve Bengi'nin ürettiği tek satırlık `curl ... | sudo bash`
 komutu ise dosyaları bu depodan değil, Bengi'nin kendi kopyasından getirir.
 
-## Güncelleme: kodu burada değiştirip sunucuya almak
+## Güncelleme: SSH ile
+
+Bengi'deki **Depodan güncelle** düğmesi en kolay yol. SSH ile yapmak istersen:
 
 1. Değişikliği bu depoya gönder (GitHub'da düzenle ya da kendi bilgisayarında değiştirip `git push`).
 2. Sunucuda, deponun klasöründe:
@@ -112,9 +135,10 @@ Kurulum günlüğü: `sudo tail -f /opt/bengi-lab/gunluk/kurulum.log`.
 
 ## Ana depoyla ilişki
 
-Bu depo şimdilik bir kopya. Buradaki değişiklik Bengi'nin Rehber formuyla yapılan kurulumlara kendiliğinden geçmez;
-`sunucu/` altındaki bir değişikliği Bengi'ye almak için ana depoda `laboratuvar/sunucu/` altına aynı yere kopyalamak
-gerekir (`bengi/` için ana deponun aynı yolları). İleride Bengi'nin bu depodan çekmesi sağlanabilir.
+- `sunucu/`: Bengi'de Kod deposu ayarlıyken kurulum ve güncelleme buradan gelir; burası esas kaynak olur. Bengi'nin
+  içindeki `laboratuvar/sunucu/` kopyası yalnız depo indirilemezse kullanılır.
+- `bengi/`: buradaki PHP dosyaları Bengi'de kendiliğinden geçerli olmaz. Bir değişikliği Bengi'ye almak için ana depoda
+  aynı yola kopyalamak gerekir.
 
 ## Testler
 

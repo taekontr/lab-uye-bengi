@@ -40,7 +40,11 @@
     "en_az_baglam": 32768,
     "yuva_hedef": 65536,
     "en_cok_paralel": 4,
-    "baglam_ust": 262144
+    "baglam_ust": 262144,
+    "islemci": {
+      "koruma": {"adaylar": ["QuantFactory/Qwen3Guard-Gen-0.6B-GGUF"], "nicem": ["Q8_0", "Q6_K"], "ek": ["--jinja"]},
+      "gomme": {"adaylar": ["Qwen/Qwen3-Embedding-0.6B-GGUF"], "nicem": ["Q8_0", "f16"], "ek": ["--embedding", "--pooling", "last", "-b", "8192", "-ub", "8192"]}
+    }
   },
   "baslatma_sirasi": ["koruma", "gomme", "ana", "ispat", "ocr"]
 }

@@ -56,6 +56,16 @@ class Isleyici(BaseHTTPRequestHandler):
             if "pay_degistir" in sec:
                 return self._cevap(200, {"ok": True, "secim": "pay_degistir", "parametreler": {"miktar": 5}, "teshis": "Bellek payı az."})
             return self._cevap(200, {"ok": True, "secim": sec[-2] if len(sec) > 1 else sec[0], "parametreler": {}, "teshis": "Lean derlemesi düştü."})
+        if kayit["govde"].get("eylem") == "guncelleme":
+            # Testte OLAYLAR + ".guncelle" dosyası varsa bir kez güncelleme isteği döner
+            import os
+            istek_dosyasi = OLAYLAR + ".guncelle"
+            if os.path.exists(istek_dosyasi):
+                with open(istek_dosyasi, encoding="utf-8") as f:
+                    istek = json.load(f)
+                os.unlink(istek_dosyasi)
+                return self._cevap(200, {"ok": True, "guncelle": istek})
+            return self._cevap(200, {"ok": True, "guncelle": None})
         if kayit["govde"].get("eylem") == "nabiz":
             return self._cevap(200, {"ok": True, "komutlar": [], "ayar": {}})
         self._cevap(200, {"ok": True})

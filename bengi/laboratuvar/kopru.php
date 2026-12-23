@@ -119,6 +119,9 @@ try {
             $r = lab_teshis($j);
             $r['ok'] ? kopru_yanit($r) : kopru_hata($r['hata']);
 
+        case 'guncelleme':
+            kopru_yanit(lab_guncelleme_sor($j));
+
         case 'kapanis':
             $r = lab_kapanis((string)($j['asama'] ?? ''));
             $r['ok'] ? kopru_yanit($r) : kopru_hata($r['hata']);

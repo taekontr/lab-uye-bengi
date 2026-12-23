@@ -522,7 +522,7 @@ def test_gozcu_kurulum_calisirken_dokunmaz_ajan_yoksa_nabiz(kok, bengi, tmp_path
                         "import urllib.request; gozcu.http_tamam = lambda u, zaman=5: (False, None); sys.exit(gozcu.main())")],
                        env=e, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    o = olaylar(bengi)
+    o = [x for x in olaylar(bengi) if x["govde"].get("eylem") != "guncelleme"]
     assert len(o) == 1 and o[0]["gecerli"] and o[0]["govde"]["eylem"] == "nabiz"
     d = o[0]["govde"]["durum"]
     assert d["gozcu"] is True and d["saglik"]["ajan"].startswith("hata")
@@ -698,12 +698,19 @@ def test_llamacpp_5090_q5_secilir(kok, hf):
     motor_yaz(kok, "llamacpp")
     p = plan_yap(kok, hf, 32607, "12.0", "deneme")
     a = p["servisler"]["ana"]
-    assert a["motor"] == "llamacpp" and a["dosya"] == "Huihui-Qwen3.8-27B-abliterated-Q5_K.gguf"
+    # koruma ve gömme işlemcide: GPU'da yalnız ana kalır, ona daha büyük nicemleme sığar
+    assert a["motor"] == "llamacpp" and a["dosya"] == "Huihui-Qwen3.8-27B-abliterated-Q6_K.gguf"
     assert a["baglam"] >= 32768 and a["paralel"] >= 1 and a["baglam_toplam"] >= a["baglam"]
     assert set(p["servisler"]) == {"ana", "koruma", "gomme"} and p["motor"] == "llamacpp"
+    k, g = p["servisler"]["koruma"], p["servisler"]["gomme"]
+    assert k["motor"] == g["motor"] == "llamacpp_cpu" and k["pay"] == g["pay"] == 0.0
+    assert k["dosya"] == "Qwen3Guard-Gen-0.6B.Q8_0.gguf" and g["dosya"] == "Qwen3-Embedding-0.6B-Q8_0.gguf"
     yml = (kok / "compose" / "modeller.yml").read_text()
     assert "ghcr.io/ggml-org/llama.cpp:server-cuda" in yml and "--jinja" in yml and "lab-ana" in yml
-    assert "/modeller/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF/Huihui-Qwen3.8-27B-abliterated-Q5_K.gguf" in yml
+    assert "/modeller/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF/Huihui-Qwen3.8-27B-abliterated-Q6_K.gguf" in yml
+    assert "ghcr.io/ggml-org/llama.cpp:server\"" in yml and "--embedding" in yml and "--pooling" in yml
+    blok = yml.split("  koruma:")[1].split("\n  ana:")[0].split("\n  gomme:")[0]
+    assert "driver: nvidia" not in blok and "\"-ngl\"\n      - \"0\"" in blok
     a2 = json.loads((kok / "ayar.json").read_text())["modeller"]["ana"]
     assert a2["sunucu_baglam"] == a["baglam"] and a2["oncelik_destek"] is False and a2["motor"] == "llamacpp"
     import importlib as il
@@ -712,6 +719,7 @@ def test_llamacpp_5090_q5_secilir(kok, hf):
     r = subprocess.run([sys.executable, "-c", kod], cwd=KURULUM, env=ortam(kok, BENGI_KURU=1), capture_output=True, text=True)
     hepsi = json.loads(r.stdout.strip().splitlines()[-1])
     assert hepsi[0] == "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF" and sec["roller"]["ana"]["hf"] not in hepsi
+    assert "Qwen/Qwen3-Embedding-0.6B-GGUF" in hepsi and "Qwen/Qwen3-Embedding-0.6B" not in hepsi
 
 
 def test_llamacpp_48gb_q8(kok, hf):
@@ -737,3 +745,94 @@ def test_vllm_hizli_hepsi_derlemesiz(kok, hf):
     motor_yaz(kok, "vllm_hizli")
     p = plan_yap(kok, hf, 97887, "12.0", "asil")
     assert p["motor"] == "vllm_hizli" and all(v["hevesli"] for v in p["servisler"].values())
+
+
+# ----------------------------------------------------------------------------- kod deposu (depo.py, gözcü güncellemesi)
+def _sahte_github(tmp_path, anahtar: str = "ghp_" + "a" * 36, kotu: bool = True):
+    """Sahte GitHub API: /repos/s/lab/commits/main ve /repos/s/lab/tarball/<sha>. Anahtar zorunlu."""
+    import io
+    import tarfile
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    tampon = io.BytesIO()
+    with tarfile.open(fileobj=tampon, mode="w:gz") as t:
+        def ekle(ad, icerik: bytes, kip=0o644):
+            u = tarfile.TarInfo(ad); u.size = len(icerik); u.mode = kip
+            t.addfile(u, io.BytesIO(icerik))
+        ekle("s-lab-0123456/README.md", b"x")
+        ekle("s-lab-0123456/sunucu/kurulum/kur.sh", b"#!/bin/bash\necho yeni-kur\n", 0o755)
+        ekle("s-lab-0123456/sunucu/ajan/lab/yeni.py", b"YENI = 1\n")
+        ekle("s-lab-0123456/sunucu/ajan/testler/test_x.py", b"x")
+        if kotu:
+            ekle("s-lab-0123456/sunucu/../../kacak.txt", b"x")
+        u = tarfile.TarInfo("s-lab-0123456/sunucu/bag"); u.type = tarfile.SYMTYPE; u.linkname = "/etc/passwd"; t.addfile(u)
+        ekle("s-lab-0123456/bengi/includes/laboratuvar.php", b"<?php")
+    arsiv = tampon.getvalue()
+
+    class I(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            if self.headers.get("Authorization") != "Bearer " + anahtar:
+                self.send_response(401); self.end_headers(); return
+            if self.path == "/repos/s/lab/commits/main":
+                g = json.dumps({"sha": sha, "commit": {"message": "Ajan düzeltmesi\n\nayrıntı"}}).encode()
+            elif self.path in (f"/repos/s/lab/tarball/{sha}", "/repos/s/lab/tarball/main"):
+                g = arsiv
+            else:
+                self.send_response(404); self.end_headers(); return
+            self.send_response(200); self.send_header("Content-Length", str(len(g))); self.end_headers()
+            self.wfile.write(g)
+    sunucu = ThreadingHTTPServer(("127.0.0.1", 0), I)
+    threading.Thread(target=sunucu.serve_forever, daemon=True).start()
+    return sunucu, f"http://127.0.0.1:{sunucu.server_address[1]}", sha, anahtar
+
+
+def test_depo_guncelle_sunucu_klasorunu_kopyalar(kok, bengi, tmp_path):
+    sunucu, api, sha, anahtar = _sahte_github(tmp_path)
+    try:
+        a = json.loads((kok / "ayar.json").read_text())
+        a["depo"] = {"ad": "s/lab", "dal": "main", "anahtar": anahtar}
+        (kok / "ayar.json").write_text(json.dumps(a))
+        (kok / "kurulum").mkdir()
+        (kok / "kurulum" / "kur.sh").write_text("eski")
+        r = subprocess.run([sys.executable, str(KURULUM / "depo.py"), "guncelle", "--kurmadan"],
+                           env=ortam(kok, BENGI_GITHUB_API=api), capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr + r.stdout
+        assert "yeni-kur" in (kok / "kurulum" / "kur.sh").read_text()
+        assert os.access(kok / "kurulum" / "kur.sh", os.X_OK)
+        assert (kok / "ajan" / "lab" / "yeni.py").exists()
+        assert not (kok / "ajan" / "testler").exists() and not (kok / "bag").exists()
+        assert not (tmp_path / "kacak.txt").exists() and not (kok.parent / "kacak.txt").exists()
+        assert not (kok / "README.md").exists() and not (kok / "bengi").exists()
+        d = json.loads((kok / "durum" / "kurulum.json").read_text())
+        assert d["kod"]["sha"] == sha and d["kod"]["depo"] == "s/lab"
+        o = [x["govde"] for x in olaylar(bengi) if x["govde"].get("adim") == "guncelleme"]
+        assert [x["durum"] for x in o] == ["basladi", "tamam"] and "0123456" in o[1]["mesaj"]
+        assert anahtar not in bengi["olay"].read_text()
+        # Yanlış anahtar: net uyarı, dosyalara dokunulmaz
+        a["depo"]["anahtar"] = "ghp_" + "b" * 36
+        (kok / "ayar.json").write_text(json.dumps(a))
+        r = subprocess.run([sys.executable, str(KURULUM / "depo.py"), "guncelle", "--kurmadan"],
+                           env=ortam(kok, BENGI_GITHUB_API=api), capture_output=True, text=True)
+        assert r.returncode == 1 and "reddetti" in r.stdout
+        assert olaylar(bengi)[-1]["govde"]["durum"] == "uyari"
+    finally:
+        sunucu.shutdown()
+
+
+def test_gozcu_bengi_isterse_guncellemeyi_baslatir(kok, bengi, tmp_path):
+    istek = {"id": "abc", "depo": {"ad": "s/lab", "dal": "main", "anahtar": "ghp_" + "c" * 36}}
+    Path(str(bengi["olay"]) + ".guncelle").write_text(json.dumps(istek))
+    kod = (f"import sys; sys.path.insert(0, {str(KURULUM)!r}); import gozcu; from pathlib import Path; "
+           f"gozcu.KILIT = Path({str(tmp_path / 'kilit')!r}); sys.exit(gozcu.main())")
+    r = subprocess.run([sys.executable, "-c", kod], env=ortam(kok, BENGI_KURU=1), capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    g = (kok / "gunluk" / "gozcu.log").read_text()
+    assert "kod güncellemesi istedi: s/lab" in g and "[kuru] depo.py guncelle" in g
+    assert "ghp_" not in g
+    # İkinci çalışmada istek yok: normal denetime devam eder
+    r = subprocess.run([sys.executable, "-c", kod], env=ortam(kok, BENGI_KURU=1), capture_output=True, text=True)
+    assert r.returncode == 0 and (kok / "durum" / "gozcu.json").exists()

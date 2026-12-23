@@ -92,9 +92,12 @@ def motor(secim: dict | None = None) -> str:
     return m if m in MOTORLAR else "vllm"
 
 
-def llama_imaj() -> str:
-    """Sürücünün CUDA sürümüne uyan llama.cpp sunucu imajı (surumler.json > llamacpp_imajlar)."""
-    liste = json.loads((BURASI / "surumler.json").read_text()).get("llamacpp_imajlar") or []
+def llama_imaj(islemci: bool = False) -> str:
+    """Sürücünün CUDA sürümüne uyan llama.cpp sunucu imajı (surumler.json > llamacpp_imajlar); işlemci için CPU imajı."""
+    sj = json.loads((BURASI / "surumler.json").read_text())
+    if islemci:
+        return sj.get("llamacpp_islemci_imaj") or "ghcr.io/ggml-org/llama.cpp:server"
+    liste = sj.get("llamacpp_imajlar") or []
     try:
         cuda = tuple(int(x) for x in str((ayar_arac.durum().get("gpu") or {}).get("cuda") or "0").split(".")[:2])
     except ValueError:
@@ -114,6 +117,39 @@ def llama_baglam(kullanilabilir_gb: float, boyut: int, mj: dict) -> tuple[int, i
     toplam = min(toplam, int(g.get("baglam_ust") or 262144) * int(g.get("en_cok_paralel") or 4))
     paralel = max(1, min(int(g.get("en_cok_paralel") or 4), toplam // int(g.get("yuva_hedef") or 65536)))
     return toplam, paralel, min(int(g.get("baglam_ust") or 262144), toplam // paralel)
+
+
+def gguf_dosyasi(repo: str, etiketler: list[str]) -> tuple[dict | None, str]:
+    """Depoda etiket sırasıyla ilk uyan GGUF (tek dosya ya da parçalı). Dönüş: (bilgi, neden)."""
+    kod, bilgi = hf_json(f"/api/models/{repo}?blobs=true")
+    if kod != 200 or not isinstance(bilgi, dict):
+        return None, f"Hugging Face'te yok ya da erişilemiyor (HTTP {kod or 'bağlantı'})"
+    if bilgi.get("gated") and not kopru.hf_anahtari():
+        return None, "kilitli, anahtar yok"
+    dosyalar = {x["rfilename"]: int(x.get("size") or 0) for x in bilgi.get("siblings") or []
+                if isinstance(x, dict) and str(x.get("rfilename", "")).lower().endswith(".gguf")}
+    for etiket in etiketler:
+        e = re.escape(etiket.lower())
+        tek = [a for a in dosyalar if "/" not in a and "mtp" not in a.lower() and re.search(rf"[-.]{e}\.gguf$", a.lower())]
+        if tek:
+            a = sorted(tek, key=len)[0]
+            return {"hf": repo, "dosya": a, "desenler": [a], "dosyalar": {a: dosyalar[a]}, "boyut": dosyalar[a],
+                    "sha": bilgi.get("sha"), "nicem": etiket}, ""
+    return None, "uygun GGUF dosyası yok"
+
+
+def kucuk_gguf_sec(k: str, mj: dict) -> tuple[dict, list[str]]:
+    """motor=llamacpp: koruma ve gömme modelleri işlemcide (llama.cpp) çalışır; GPU'da tek süreç (ana) kalır."""
+    secilen, nedenler = {}, []
+    for rol, t in ((mj.get("gguf") or {}).get("islemci") or {}).items():
+        for repo in t.get("adaylar") or []:
+            v, neden = gguf_dosyasi(repo, t.get("nicem") or ["Q8_0"])
+            if v:
+                v["ek"] = list(t.get("ek") or [])
+                secilen[rol] = v
+                break
+            nedenler.append(f"{rol} {repo}: {neden}")
+    return secilen, nedenler
 
 
 def gguf_sec(k: str, kullanilabilir_gb: float, mj: dict) -> tuple[dict | None, list[str]]:
@@ -475,11 +511,20 @@ def kontrol() -> int:
                 bildir("uyari", f"{rol} modeli ({eski_hf}) VRAM'e sığmıyor; bu kurulumda kapalı"
                        + (", ispat aracı ana modelle çalışacak." if rol == "ispat" else "."))
     secim["motor"] = motor()
+    secim.pop("gguf_kucuk", None)
     if secim["motor"] == "llamacpp":
+        kucuk, knedenler = kucuk_gguf_sec(k, mj)
+        kucuk = {r_: v for r_, v in kucuk.items() if (roller.get(r_) or {}).get("hf")}
+        if kucuk:
+            secim["gguf_kucuk"] = kucuk
+            bildir("basladi", "İşlemcide (llama.cpp) çalışacak küçük modeller: "
+                   + ", ".join(f"{r_}: {v['dosya']}" for r_, v in kucuk.items()), None)
+        if knedenler:
+            bildir("uyari", "Bazı küçük modeller işlemciye taşınamadı, GPU'da kalacak: " + "; ".join(knedenler)[:500])
         gg, gnedenler = None, ["GPU belleği bilinmiyor"]
         if vram_belli:
             try:
-                pl = plan_olustur(dict(secim, motor="vllm"))
+                pl = plan_olustur(dict(secim, motor="llamacpp_on"))
                 kalan = pl["vram_gb"] * (pl["butce"] - sum(v["pay"] for r_, v in pl["servisler"].items() if r_ != "ana"))
                 gg, gnedenler = gguf_sec(k, kalan, mj)
             except SystemExit as e:
@@ -623,13 +668,16 @@ def _klasor_boyutu(p: Path) -> int:
 
 def indirilecek_modeller(secim: dict) -> list[dict]:
     goruldu, liste = set(), []
-    gg = secim.get("gguf") if motor(secim) == "llamacpp" else None
-    if gg:
-        goruldu.add(gg["hf"])
-        liste.append(gg)
+    lc = motor(secim) == "llamacpp"
+    gg = secim.get("gguf") if lc else None
+    kucuk = (secim.get("gguf_kucuk") or {}) if lc else {}
+    for v in ([gg] if gg else []) + list(kucuk.values()):
+        if v["hf"] not in goruldu:
+            goruldu.add(v["hf"])
+            liste.append(v)
     for rol in ROLLER:
-        if gg and rol == "ana":
-            continue   # ana model GGUF olarak iner; safetensors sürümü yalnız geri düşüşte iner
+        if (gg and rol == "ana") or rol in kucuk:
+            continue   # GGUF olarak iner; vLLM (safetensors) sürümü yalnız geri düşüşte iner
         v = (secim.get("roller") or {}).get(rol) or {}
         if v.get("hf") and v["hf"] not in goruldu:
             goruldu.add(v["hf"])
@@ -809,6 +857,9 @@ def plan_olustur(secim: dict, eski: dict | None = None) -> dict:
     ek = mj["ek_gb"]
     r = copy.deepcopy(secim["roller"])
     acik = [rol for rol in ROLLER if (r.get(rol) or {}).get("hf")]
+    m = motor(secim) if secim.get("motor") != "llamacpp_on" else "llamacpp"
+    islemci_rolleri = [x for x in acik if m == "llamacpp" and (secim.get("gguf_kucuk") or {}).get(x)]
+    acik = [x for x in acik if x not in islemci_rolleri]
     kv_fp8_roller = {"ana", "ispat", "ocr"} if fp8_kv else set()
     duzeltme = (eski or {}).get("duzeltme") or {}
     ana_ayar = (ayar.get("modeller") or {}).get("ana") or {}
@@ -899,11 +950,16 @@ def plan_olustur(secim: dict, eski: dict | None = None) -> dict:
     toplam = round(sum(v["pay"] for v in servisler.values()), 3)
     if toplam > 0.97:
         raise SystemExit(f"HATA: VRAM payları toplamı {toplam} (en çok 0.97 olabilir).")
-    m = motor(secim)
     gg = secim.get("gguf")
+    for rol in islemci_rolleri:
+        v = secim["gguf_kucuk"][rol]
+        servisler[rol] = {"motor": "llamacpp_cpu", "hf": v["hf"], "dosya": v["dosya"], "port": port[rol], "pay": 0.0,
+                          "baglam": hedef_baglam(rol), "baglam_toplam": hedef_baglam(rol) * 4, "paralel": 4,
+                          "ek": v.get("ek") or [], "agirlik_gb": round(int(v["boyut"]) / GIB, 2), "kv_fp8": False,
+                          "yarn": None, "hevesli": False, "imaj": llama_imaj(islemci=True)}
     if m == "llamacpp" and gg and "ana" in servisler:
         a = servisler["ana"]
-        diger = sum(v["pay"] for r_, v in servisler.items() if r_ != "ana")
+        diger = sum(v["pay"] for r_, v in servisler.items() if r_ != "ana" and v.get("motor") != "llamacpp_cpu")
         toplam_b, paralel, yuva = llama_baglam(T * (butce - diger), int(gg["boyut"]), mj)
         if duzeltme.get("ana_baglam"):
             yuva = min(yuva, int(duzeltme["ana_baglam"]))
@@ -918,7 +974,7 @@ def plan_olustur(secim: dict, eski: dict | None = None) -> dict:
     toplam = round(sum(v["pay"] for v in servisler.values()), 3)
     return {"kip": k, "vram_gb": round(T, 1), "toplam_pay": toplam, "servisler": servisler, "notlar": notlar,
             "duzeltme": duzeltme, "secim_ozeti": secim_ozeti(secim), "imaj": vllm_imaj(), "secim_degisti": degisti,
-            "motor": m, "butce": butce}
+            "motor": motor(secim), "butce": butce}
 
 
 def secim_ozeti(secim: dict) -> str:
@@ -981,7 +1037,7 @@ def compose_yaz(plan: dict, yardim: str) -> str:
     s_satirlar = ["# Bengi Laboratuvarı model sunucuları. kurulum/modeller.py üretir; elle değiştirme.",
                   "name: bengi-lab-modeller", "services:"]
     for rol, s in plan["servisler"].items():
-        if s.get("motor") == "llamacpp":
+        if s.get("motor") in ("llamacpp", "llamacpp_cpu"):
             s_satirlar += llama_compose(rol, s)
             continue
         arg = vllm_argumanlari(rol, s, yardim)
@@ -1029,9 +1085,12 @@ def compose_yaz(plan: dict, yardim: str) -> str:
 
 
 def llama_argumanlari(rol: str, s: dict) -> list[str]:
-    return ["-m", f"/modeller/{s['hf']}/{s['dosya']}", "--host", "127.0.0.1", "--port", str(s["port"]),
-            "-ngl", "999", "-c", str(s["baglam_toplam"]), "-np", str(s["paralel"]), "--jinja",
-            "--alias", f"lab-{rol}", "--reasoning-format", "deepseek", "--metrics"]
+    a = ["-m", f"/modeller/{s['hf']}/{s['dosya']}", "--host", "127.0.0.1", "--port", str(s["port"]),
+         "-c", str(s["baglam_toplam"]), "-np", str(s["paralel"]), "--alias", f"lab-{rol}", "--metrics"]
+    if s.get("motor") == "llamacpp_cpu":
+        cekirdek = max(2, (os.cpu_count() or 4) // 2)
+        return a + ["-ngl", "0", "-t", str(cekirdek)] + [str(x) for x in s.get("ek") or []]
+    return a + ["-ngl", "999", "--jinja", "--reasoning-format", "deepseek"]
 
 
 def llama_compose(rol: str, s: dict) -> list[str]:
@@ -1045,7 +1104,7 @@ def llama_compose(rol: str, s: dict) -> list[str]:
         "    volumes:",
         f"      - {_yaml(str(MODEL_DIZINI) + ':/modeller:ro')}",
         "    command:",
-    ] + [f"      - {_yaml(x)}" for x in llama_argumanlari(rol, s)] + [
+    ] + [f"      - {_yaml(x)}" for x in llama_argumanlari(rol, s)] + ([] if s.get("motor") == "llamacpp_cpu" else [
         "    deploy:",
         "      resources:",
         "        reservations:",
@@ -1053,6 +1112,7 @@ def llama_compose(rol: str, s: dict) -> list[str]:
         "            - driver: nvidia",
         "              device_ids: [\"0\"]",
         "              capabilities: [gpu]",
+    ]) + [
         "    healthcheck:",
         f"      test: [\"CMD\", \"curl\", \"-sf\", \"http://127.0.0.1:{s['port']}/health\"]",
         "      interval: 30s",
@@ -1064,7 +1124,7 @@ def llama_compose(rol: str, s: dict) -> list[str]:
         "      options: {max-size: \"20m\", max-file: \"3\"}",
         "    labels:",
         f"      bengi.rol: {_yaml(rol)}",
-        f"      bengi.motor: \"llamacpp\"",
+        f"      bengi.motor: {_yaml(s.get('motor') or 'llamacpp')}",
     ]
 
 
@@ -1084,8 +1144,9 @@ def plan(eski_kullan: bool = True, sessiz: bool = False) -> dict:
     a = p["servisler"].get("ana") or {}
     if a:
         ayar_arac.kalici("modeller.ana.sunucu_baglam", int(a.get("baglam") or 0))
-        ayar_arac.kalici("modeller.ana.motor", a.get("motor") or "vllm")
-        ayar_arac.kalici("modeller.ana.oncelik_destek", a.get("motor") != "llamacpp")
+    for rol_, s_ in p["servisler"].items():
+        ayar_arac.kalici(f"modeller.{rol_}.motor", s_.get("motor") or "vllm")
+        ayar_arac.kalici(f"modeller.{rol_}.oncelik_destek", not str(s_.get("motor") or "").startswith("llamacpp"))
     compose_yaz(p, vllm_yardim(p["imaj"]))
     for n in ([] if sessiz else p["notlar"]):
         yaz("Not: " + n)
@@ -1355,7 +1416,7 @@ def baslat() -> int:
         print("HATA: vLLM imajı çekilemedi: " + (r.stderr or r.stdout)[-800:], flush=True)
         return 1
     for rol_, s_ in p["servisler"].items():
-        if s_.get("motor") == "llamacpp":
+        if s_.get("motor") in ("llamacpp", "llamacpp_cpu"):
             yaz(f"llama.cpp imajı çekiliyor: {s_['imaj']}")
             r = subprocess.run(["docker", "pull", "-q", s_["imaj"]], capture_output=True, text=True, timeout=3600)
             if r.returncode != 0 and not llama_geri_dus("imaj çekilemedi: " + (r.stderr or r.stdout)[-200:]):
@@ -1421,6 +1482,12 @@ def baslat() -> int:
         deneme[rol] = deneme.get(rol, 0) + 1
         tur, ayrinti = tani(gunluk) if sonuc == "dustu" else ("zaman", None)
         yaz(f"{rol}: açılmadı ({tur}); {deneme[rol]}. düzeltme")
+        if s.get("motor") == "llamacpp_cpu":
+            if llama_geri_dus(f"{rol} işlemcide açılmadı"):
+                _dc("down", "--remove-orphans")
+                return baslat()
+            print(f"HATA: {rol} işlemcide açılamadı. Son satırlar:\n{gunluk[-1500:]}", flush=True)
+            return 1
         if s.get("motor") == "llamacpp":
             # llama.cpp açılmadıysa: bir kez bağlamı küçültüp dene, olmazsa vLLM derlemesiz açılışa geç
             son_satir = " ".join([x for x in gunluk.splitlines() if x.strip()][-3:])[-300:]

@@ -43,6 +43,7 @@ const LAB_AYAR_VARSAYILAN = [
     'lab_oncelikli_yonlendir' => '1', 'lab_gunluk' => '50', 'lab_es_zamanli' => '2', 'lab_pencere_saat' => '30',
     'lab_pencere_baslangic' => '', 'lab_kredi_toplam' => '3000', 'lab_kredi_saatlik' => '75', 'lab_kredi_saatlik_deneme' => '42', 'lab_kip' => 'asil', 'lab_erisim' => 'otomatik',
     'lab_modeller' => '', 'lab_hf_anahtar' => '', 'lab_motor' => 'llamacpp', 'lab_son_nabiz' => '', 'lab_komut' => '[]', 'lab_kapanis' => '', 'lab_konum' => '',
+    'lab_depo' => '', 'lab_depo_dal' => 'main', 'lab_depo_anahtar' => '', 'lab_guncelle' => '', 'lab_kod_sha' => '',
 ];
 
 /** Model kimlikleri: kip => görev => adaylar (ilk bulunan kurulur). Boş liste: o görev bu kipte yok. */
@@ -1346,6 +1347,113 @@ function lab_motor_kaydet(?string $m): void
     }
 }
 
+/* ================================================================ kod deposu (sunucu kodu GitHub'dan) */
+
+/**
+ * Sunucu kodunun geleceği GitHub deposu: ['ad' => 'sahip/depo', 'dal' => 'main', 'anahtar' => '...'] ya da null.
+ * Ayarlıysa kurulum betiği kodu bu depodaki sunucu/ klasöründen indirir (olmazsa Bengi'deki kopyaya düşer) ve
+ * "Depodan güncelle" çalışan sunucuyu bu depodan günceller. Anahtar gizli depo içindir, yalnız okuma izni yeter.
+ */
+function lab_depo(): ?array
+{
+    $ad = trim(lab_ayar('lab_depo'));
+    if (!lab_depo_adi_gecerli($ad)) return null;
+    $dal = trim(lab_ayar('lab_depo_dal'));
+    return ['ad' => $ad, 'dal' => lab_depo_dali_gecerli($dal) ? $dal : 'main', 'anahtar' => trim(lab_ayar('lab_depo_anahtar'))];
+}
+
+function lab_depo_adi_gecerli(string $ad): bool
+{
+    return (bool)preg_match('~^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$~', $ad);
+}
+
+function lab_depo_dali_gecerli(string $dal): bool
+{
+    return (bool)preg_match('~^[A-Za-z0-9._/-]{1,100}$~', $dal) && !str_contains($dal, '..');
+}
+
+/** Yönetimde yazılan "https://github.com/sahip/depo(.git)" ya da "sahip/depo" → "sahip/depo". */
+function lab_depo_adi_coz(string $girdi): string
+{
+    $g = trim($girdi);
+    if (preg_match('~^(?:https?://)?(?:www\.)?github\.com/([^/\s]+/[^/\s?#]+?)(?:\.git)?/?(?:[?#].*)?$~i', $g, $m)) $g = $m[1];
+    return lab_depo_adi_gecerli($g) ? $g : '';
+}
+
+/** GitHub okuma anahtarı biçimi (klasik ghp_ ya da ince ayarlı github_pat_). */
+function lab_depo_anahtari_gecerli(string $a): bool
+{
+    return (bool)preg_match('~^(?:gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255})$~', $a);
+}
+
+/** Depodaki son commit'i Bengi'den sorar (yönetimde "Bağlantıyı dene"): ['ok', 'sha', 'mesaj'] ya da ['ok' => false, 'hata']. */
+function lab_depo_dene(?array $d = null): array
+{
+    $d = $d ?? lab_depo();
+    if (!$d) return ['ok' => false, 'hata' => 'Depo ayarlı değil.'];
+    if (!function_exists('curl_init')) return ['ok' => false, 'hata' => 'Bengi sunucusunda curl yok; deneme yapılamadı.'];
+    $bas = ['Accept: application/vnd.github+json', 'User-Agent: bengi-lab', 'X-GitHub-Api-Version: 2022-11-28'];
+    if ($d['anahtar'] !== '') $bas[] = 'Authorization: Bearer ' . $d['anahtar'];
+    $ch = curl_init('https://api.github.com/repos/' . $d['ad'] . '/commits/' . rawurlencode($d['dal']));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => $bas]);
+    $g = curl_exec($ch);
+    $kod = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if (!is_string($g) || $kod === 0) return ['ok' => false, 'hata' => 'GitHub\'a ulaşılamadı.'];
+    if ($kod === 401 || $kod === 403) return ['ok' => false, 'hata' => 'GitHub erişimi reddetti (HTTP ' . $kod . '): anahtar geçersiz, süresi dolmuş ya da bu depoya okuma izni yok.'];
+    if ($kod === 404) return ['ok' => false, 'hata' => 'Depo ya da dal bulunamadı (HTTP 404). Depo gizliyse okuma anahtarı gerekir.'];
+    $j = json_decode($g, true);
+    if ($kod !== 200 || !is_array($j) || !preg_match('/^[0-9a-f]{40}$/', (string)($j['sha'] ?? ''))) return ['ok' => false, 'hata' => 'GitHub beklenmeyen cevap verdi (HTTP ' . $kod . ').'];
+    $mesaj = strtok((string)($j['commit']['message'] ?? ''), "\n");
+    return ['ok' => true, 'sha' => (string)$j['sha'], 'mesaj' => mb_substr($mesaj === false ? '' : $mesaj, 0, 200)];
+}
+
+/** "Depodan güncelle": istek kaydı; gözcü bir dakika içinde kopru eylem guncelleme ile alır. */
+function lab_guncelleme_iste(): void
+{
+    lab_ayar_yaz('lab_guncelle', lab_json(['id' => bin2hex(random_bytes(6)), 'zaman' => time(), 'alindi' => null]));
+}
+
+function lab_guncelleme_durumu(): ?array
+{
+    $j = json_decode(lab_ayar('lab_guncelle'), true);
+    return is_array($j) && isset($j['id']) ? $j : null;
+}
+
+/** Köprü (gözcü her dakika sorar): bekleyen istek varsa depo bilgisiyle döner ve alındı işaretlenir. */
+function lab_guncelleme_sor(array $j): array
+{
+    $sha = preg_match('/^[0-9a-f]{7,40}$/', (string)($j['sha'] ?? '')) ? (string)$j['sha'] : '';
+    if ($sha !== '' && $sha !== lab_ayar('lab_kod_sha')) lab_ayar_yaz('lab_kod_sha', $sha);
+    $g = lab_guncelleme_durumu();
+    $d = lab_depo();
+    if (!$g || !empty($g['alindi'])) return ['ok' => true, 'guncelle' => null];
+    if (time() - (int)$g['zaman'] > 3600) {   // bir saattir alınmadıysa düşer (sunucu kapalıydı)
+        lab_ayar_yaz('lab_guncelle', '');
+        return ['ok' => true, 'guncelle' => null];
+    }
+    if (!$d) {
+        lab_ayar_yaz('lab_guncelle', '');
+        return ['ok' => true, 'guncelle' => null];
+    }
+    $g['alindi'] = time();
+    lab_ayar_yaz('lab_guncelle', lab_json($g));
+    $k = lab_kurulum_simdiki();
+    lab_olay_yaz('komut', 'guncelle', 'gonderildi', $d['ad'] . ' (' . $d['dal'] . ')', null, $k ? (int)$k['id'] : null);
+    return ['ok' => true, 'guncelle' => ['id' => (string)$g['id'], 'depo' => $d]];
+}
+
+/** Son kod güncellemesinin olayı (yönetimde Durum > Kod): ['durum', 'mesaj', 'zaman'] ya da null. */
+function lab_son_guncelleme(): ?array
+{
+    try {
+        $r = db()->query("SELECT durum, mesaj, zaman FROM lab_olay WHERE tur = 'adim' AND ad = 'guncelleme' ORDER BY id DESC LIMIT 1")->fetch();
+    } catch (Throwable $h) {
+        return null;
+    }
+    return $r ? ['durum' => (string)$r['durum'], 'mesaj' => (string)($r['mesaj'] ?? ''), 'zaman' => (string)$r['zaman']] : null;
+}
+
 /** Model ayarı (yönetimde düzenlenen, yoksa varsayılan). */
 function lab_modeller(): array
 {
@@ -1412,6 +1520,8 @@ function lab_kurulum_ayari(string $kip): array
         'hf_token' => lab_ayar('lab_hf_anahtar'),
         /* Ana modelin motoru: llamacpp (GGUF, hızlı açılır), vllm_hizli (derlemesiz), vllm (tam, ilk açılış uzun) */
         'motor' => lab_motor(),
+        /* Sunucu kodunun GitHub deposu (yoksa null: kod Bengi'deki kopyadan gelir); gözcünün "Depodan güncelle"si de bunu kullanır */
+        'depo' => lab_depo(),
         'sinirlar' => ['gunluk' => max(0, (int)lab_ayar('lab_gunluk')), 'es_zamanli' => max(1, (int)lab_ayar('lab_es_zamanli')),
                        'canli_arac_adimi' => 25, 'dosya_mb' => 200, 'proje_gb' => 5],
         'pencere' => ['bitis' => lab_pencere()['bitis']],
@@ -1483,6 +1593,31 @@ function lab_kurulum_betigi(string $kip): string
     $b[] = '    mv -f "$hedef.yeni" "$hedef"';
     $b[] = '  }';
     $isaret = 'BENGI_LAB_' . strtoupper(bin2hex(random_bytes(6)));
+    $depo = lab_depo();
+    $b[] = '  local DEPODAN=0';
+    if ($depo) {
+        /* Kod önce GitHub deposundan (sunucu/ klasörü); indirilemezse aşağıdaki gömülü Bengi kopyası açılır */
+        $b[] = '  local DEPO_AD=' . lab_bash_dizge($depo['ad']) . ' DEPO_DAL=' . lab_bash_dizge($depo['dal']) . ' DEPO_ANAHTAR=' . lab_bash_dizge($depo['anahtar']);
+        $b[] = '  _bengi_depo() {';
+        $b[] = '    command -v curl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 || return 1';
+        $b[] = '    local g bas=(-H "Accept: application/vnd.github+json" -H "User-Agent: bengi-lab-kurulum") sha kaynak';
+        $b[] = '    [ -n "$DEPO_ANAHTAR" ] && bas+=(-H "Authorization: Bearer $DEPO_ANAHTAR")';
+        $b[] = '    g=$(mktemp -d) || return 1';
+        $b[] = '    curl -fsSL --max-time 600 "${bas[@]}" -o "$g/kod.tgz" "https://api.github.com/repos/$DEPO_AD/tarball/$DEPO_DAL" || { rm -rf "$g"; return 1; }';
+        $b[] = '    mkdir -p "$g/x" && tar -xzf "$g/kod.tgz" -C "$g/x" --no-same-owner || { rm -rf "$g"; return 1; }';
+        $b[] = '    kaynak=$(find "$g/x" -mindepth 2 -maxdepth 2 -type d -name sunucu | head -n1)';
+        $b[] = '    sha=$(basename "$(dirname "$kaynak")"); sha=${sha##*-}';
+        $b[] = '    [ -n "$kaynak" ] && [ -f "$kaynak/kurulum/kur.sh" ] || { rm -rf "$g"; return 1; }';
+        $b[] = '    find "$kaynak" \\( -name testler -o -name __pycache__ -o -name .pytest_cache \\) -prune -exec rm -rf {} + 2>/dev/null; find "$kaynak" -type l -delete';
+        $b[] = '    tar -C "$kaynak" -cf - . | tar -C "$KOK" -xf - --no-same-owner || { rm -rf "$g"; return 1; }';
+        $b[] = '    find "$KOK" -name "*.sh" -exec chmod 755 {} +';
+        $b[] = '    mkdir -p "$KOK/durum" && printf \'{"kaynak":"depo","depo":"%s","dal":"%s","sha":"%s","zaman":%s}\\n\' "$DEPO_AD" "$DEPO_DAL" "$sha" "$(date +%s)" > "$KOK/durum/kod_ilk.json"';
+        $b[] = '    echo "Kod $DEPO_AD ($DEPO_DAL) deposundan alındı: $sha"';
+        $b[] = '    rm -rf "$g"';
+        $b[] = '  }';
+        $b[] = '  if _bengi_depo; then DEPODAN=1; else echo "Uyarı: kod $DEPO_AD deposundan indirilemedi (anahtar, depo adı ya da dal yanlış olabilir). Bengi\'deki kopya kullanılıyor." >&2; fi';
+    }
+    $b[] = '  if [ "$DEPODAN" != 1 ]; then';
     foreach ($dosyalar as $goreli => $tam) {
         $icerik = (string)file_get_contents($tam);
         $calisir = (fileperms($tam) & 0111) || str_ends_with($goreli, '.sh');
@@ -1490,6 +1625,7 @@ function lab_kurulum_betigi(string $kip): string
         $b[] = rtrim(chunk_split(base64_encode($icerik), 76, "\n"), "\n");
         $b[] = $isaret;
     }
+    $b[] = '  fi';
     $b[] = '  umask 077';
     $b[] = '  _bengi_ac ayar.json 600 <<' . "'" . $isaret . "'";
     $b[] = rtrim(chunk_split(base64_encode((string)$ayar . "\n"), 76, "\n"), "\n");

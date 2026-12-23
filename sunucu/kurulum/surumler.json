@@ -69,5 +69,6 @@
       "cuda": "12.4"
     }
   ],
-  "_llamacpp_not": "Sürücünün CUDA sürümüne uyan ilk imaj. Resmi etiketler kayar (sabit sürüm yok); ana model açılmazsa kurulum vLLM derlemesiz açılışa geçer."
+  "_llamacpp_not": "Sürücünün CUDA sürümüne uyan ilk imaj. Resmi etiketler kayar (sabit sürüm yok); ana model açılmazsa kurulum vLLM derlemesiz açılışa geçer.",
+  "llamacpp_islemci_imaj": "ghcr.io/ggml-org/llama.cpp:server"
 }

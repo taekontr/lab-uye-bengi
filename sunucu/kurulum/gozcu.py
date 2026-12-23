@@ -6,6 +6,8 @@
 - Ana model 3 dakikadır cevap vermiyorsa durum/yedek.json yazılır: {"yedek": true, ...}; düzelince false.
 - Ajana ulaşılamıyorsa gözcü kendi kısa nabzını Bengi'ye (kopru.php, eylem nabiz) gönderir; ajan çalışırken
   nabzı zaten ajan gönderir. Kişisel içerik hiçbir yere yazılmaz.
+- Bengi'de "Depodan güncelle"ye basıldıysa (kopru eylem guncelleme) depo bilgisini ayar.json'a yazar ve depo.py'yi
+  ayrı bir systemd birimi (bengi-lab-guncelle) olarak başlatır: kod GitHub deposundan gelir, değişen adımlar yeniden kurulur.
 - Kurulum çalışırken ya da kapanıştan sonra hiçbir şey yapmaz.
 """
 from __future__ import annotations
@@ -247,9 +249,42 @@ def ram_durumu() -> dict:
         return {}
 
 
+def guncelleme_denetle() -> bool:
+    """Bengi'de güncelleme istendiyse başlatır; başlattıysa True."""
+    if calistir("systemctl", "is-active", "--quiet", "bengi-lab-guncelle", zaman=10).returncode == 0:
+        return True
+    kod = ayar_arac.durum().get("kod") or ayar_arac.oku(str(DURUM / "kod_ilk.json"))
+    yanit = kopru.gonder("guncelleme", {"sha": str(kod.get("sha") or "")[:40]}, deneme=1)
+    istek = (yanit or {}).get("guncelle")
+    if not isinstance(istek, dict) or not isinstance(istek.get("depo"), dict):
+        return False
+    depo = {k: str(istek["depo"].get(k) or "") for k in ("ad", "dal", "anahtar")}
+    kayit(f"Bengi kod güncellemesi istedi: {depo['ad']} ({depo['dal'] or 'main'})")
+    if KURU:
+        kayit("[kuru] depo.py guncelle")
+        return True
+    ayar_arac.kalici("depo", depo)
+    komut = ["/usr/bin/python3", str(BURASI / "depo.py"), "guncelle"]
+    if Path("/run/systemd/system").is_dir():
+        calistir("systemctl", "reset-failed", "bengi-lab-guncelle", zaman=10)
+        r = calistir("systemd-run", "--quiet", "--unit=bengi-lab-guncelle", "--collect",
+                     f"--setenv=BENGI_LAB_KOK={KOK}", *komut, zaman=30)
+        if r.returncode == 0:
+            return True
+        kayit("systemd-run başarısız: " + (r.stderr or "").strip()[:300])
+    subprocess.Popen(komut, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True, env=dict(os.environ, BENGI_LAB_KOK=str(KOK)))
+    return True
+
+
 def main() -> int:
     if kurulum_calisiyor() or (DURUM / "kapaniyor").exists() or (DURUM / "kapandi").exists():
         return 0
+    try:
+        if guncelleme_denetle():
+            return 0
+    except Exception as e:  # güncelleme denetimi gözcünün asıl işini durdurmasın
+        kayit(f"güncelleme denetimi hata: {type(e).__name__}")
     simdi = time.time()
     d = durum_oku()
     saglik = vllm_denetle(d, simdi)

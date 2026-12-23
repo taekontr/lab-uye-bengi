@@ -84,6 +84,9 @@ _H = "Huihui-Qwen3.8-27B-abliterated"
 DEPOLAR["huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF"] = _gguf({
     f"{_H}-Q8_0.gguf": 29.0, f"{_H}-Q8_0_L.gguf": 38.8, f"{_H}-Q6_K.gguf": 22.4, f"{_H}-Q5_K.gguf": 19.5,
     f"{_H}-Q4_K.gguf": 16.8, f"{_H}-UD-IQ2_S-MTP.gguf": 8.78, f"{_H}-Ternary-Bonsai-PQ2_0.gguf": 7.7})
+DEPOLAR["QuantFactory/Qwen3Guard-Gen-0.6B-GGUF"] = _gguf({"Qwen3Guard-Gen-0.6B.Q4_K_M.gguf": 0.48,
+                                                          "Qwen3Guard-Gen-0.6B.Q8_0.gguf": 0.8})
+DEPOLAR["Qwen/Qwen3-Embedding-0.6B-GGUF"] = _gguf({"Qwen3-Embedding-0.6B-Q8_0.gguf": 0.64, "Qwen3-Embedding-0.6B-f16.gguf": 1.2})
 DEPOLAR["unsloth/Qwen3.8-27B-GGUF"] = _gguf({"Qwen3.8-27B-UD-Q4_K_XL.gguf": 17.4,
                                             "BF16/Qwen3.8-27B-BF16-00001-of-00002.gguf": 30.0})
 

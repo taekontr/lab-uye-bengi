@@ -60,6 +60,7 @@ def hf_anahtari() -> str:
 
 _DESENLER = [
     (re.compile(r"hf_[A-Za-z0-9]{16,}"), "***"),
+    (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}"), "***"),
     (re.compile(r"\b[0-9a-fA-F]{40,}\b"), "***"),
     (re.compile(r"(?i)\b(bearer)\s+[^\s\"']+"), r"\1 ***"),
     (re.compile(r"(?i)\b(authorization|[a-z_]*token|sir|secret|password|parola|anahtar|api[_-]?key)(\"?\s*[:=]\s*\"?)[^\s\"',}]+"),

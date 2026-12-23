@@ -170,6 +170,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $kaydet('lab_ayar', 'Hugging Face anahtarı kaydedildi');
                 $mesaj = 'Hugging Face anahtarı kaydedildi. Bir sonraki kurulumda kilitli modeller de denenir.';
                 break;
+            case 'depo':
+                if (($_POST['sil'] ?? '') === '1') {
+                    lab_ayar_yaz('lab_depo_anahtar', '');
+                    $kaydet('lab_ayar', 'Kod deposu anahtarı silindi');
+                    $mesaj = 'Kod deposu anahtarı silindi.';
+                    break;
+                }
+                $girdi = trim((string)($_POST['depo'] ?? ''));
+                if ($girdi === '') {
+                    lab_ayar_yaz('lab_depo', '');
+                    $kaydet('lab_ayar', 'Kod deposu kaldırıldı');
+                    $mesaj = 'Kod deposu kaldırıldı. Kurulum kodu yine Bengi\'deki kopyadan alır.';
+                    break;
+                }
+                $ad = lab_depo_adi_coz($girdi);
+                $dal = trim((string)($_POST['dal'] ?? '')) ?: 'main';
+                $anahtar = trim((string)($_POST['depo_anahtar'] ?? ''));
+                if ($ad === '') { $hataM = 'Depo "sahip/depo" ya da "https://github.com/sahip/depo" biçiminde olmalı.'; break; }
+                if (!lab_depo_dali_gecerli($dal)) { $hataM = 'Dal adı geçersiz.'; break; }
+                if ($anahtar !== '' && !lab_depo_anahtari_gecerli($anahtar)) { $hataM = 'Anahtar "github_pat_" ya da "ghp_" ile başlamalı (GitHub > Settings > Developer settings > Personal access tokens).'; break; }
+                lab_ayar_yaz('lab_depo', $ad);
+                lab_ayar_yaz('lab_depo_dal', $dal);
+                if ($anahtar !== '') lab_ayar_yaz('lab_depo_anahtar', $anahtar);
+                $kaydet('lab_ayar', 'Kod deposu: ' . $ad . ' (' . $dal . ')');
+                $dn = lab_depo_dene();
+                if ($dn['ok']) $mesaj = 'Kod deposu kaydedildi ve GitHub\'a ulaşıldı. Son commit: ' . substr($dn['sha'], 0, 7) . ' ' . $dn['mesaj'];
+                else $hataM = 'Kod deposu kaydedildi ama denemede sorun çıktı: ' . $dn['hata'];
+                break;
+            case 'guncelle':
+                if (!lab_depo()) { $hataM = 'Önce Kur > Gelişmiş > Kod deposu\'nu ayarla.'; break; }
+                lab_guncelleme_iste();
+                lab_olay_yaz('komut', 'guncelle', 'istendi', lab_depo()['ad'], null, ($k = lab_kurulum_simdiki()) ? (int)$k['id'] : null);
+                $kaydet('lab_ayar', 'Depodan güncelleme istendi');
+                $mesaj = 'Güncelleme istendi. Sunucu bir dakika içinde kodu depodan çeker ve değişen parçaları yeniden kurar; ilerleme Kur sekmesinde görünür.';
+                break;
             case 'sir_yenile':
                 if (($_POST['onay'] ?? '') !== '1') { $hataM = 'Onay kutusunu işaretle.'; break; }
                 lab_ayar_yaz('lab_sir', bin2hex(random_bytes(32)));
@@ -508,7 +543,7 @@ $kip = lab_kip();
 </section>
 
 <details class="lab-kart lab-gelismis">
-    <summary>Gelişmiş: model kimlikleri, Hugging Face anahtarı ve sır</summary>
+    <summary>Gelişmiş: model kimlikleri, Hugging Face anahtarı, kod deposu ve sır</summary>
     <form method="post" class="lab-form">
         <?= csrf_input() ?><input type="hidden" name="islem" value="modeller"><input type="hidden" name="sekme" value="kur">
         <p class="lab-soluk">Her satıra bir Hugging Face kimliği. Kurulum sırayla dener, ilk bulunanı kurar. Boş bırakılan görev o kipte kurulmaz (ana model hariç).</p>
@@ -532,6 +567,20 @@ $kip = lab_kip();
         <div class="lab-dugmeler"><button type="submit" class="btn"<?= $kilit ?>>Anahtarı kaydet</button>
         <?php if (lab_ayar('lab_hf_anahtar') !== ''): ?><button type="submit" name="sil" value="1" class="btn secondary"<?= $kilit ?>>Anahtarı sil</button><?php endif; ?></div>
     </form>
+    <?php $dp = lab_depo(); ?>
+    <form method="post" class="lab-form" autocomplete="off" id="kod-deposu">
+        <?= csrf_input() ?><input type="hidden" name="islem" value="depo"><input type="hidden" name="sekme" value="kur">
+        <p class="lab-soluk">Kod deposu (isteğe bağlı): <?= $dp ? '<b>' . e($dp['ad']) . '</b> (' . e($dp['dal']) . ')' : 'yok, sunucu kodu Bengi\'deki kopyadan gelir' ?>.
+            Ayarlarsan kurulum sunucunun kodunu (kurulum, ajan, koruma) bu GitHub deposundaki <code>sunucu/</code> klasöründen indirir; indiremezse Bengi'deki kopyayı kullanır.
+            Depoda değiştirdiğin kodu çalışan sunucuya Durum sekmesindeki <b>Depodan güncelle</b> ile alırsın. Gizli depo için yalnız bu depoya
+            okuma izni olan bir anahtar yeter (GitHub > Settings > Developer settings > Fine-grained tokens, Contents: Read). Anahtar <?= $dp && $dp['anahtar'] !== '' ? '<b>kayıtlı</b> (burada gösterilmez)' : 'yok' ?>.</p>
+        <label><span>Depo</span><input type="text" name="depo" value="<?= e($dp['ad'] ?? '') ?>" placeholder="taekontr/lab-uye-bengi" spellcheck="false"<?= $kilit ?>></label>
+        <label><span>Dal</span><input type="text" name="dal" value="<?= e($dp['dal'] ?? 'main') ?>" spellcheck="false"<?= $kilit ?>></label>
+        <label><span>Okuma anahtarı</span><input type="password" name="depo_anahtar" placeholder="<?= $dp && $dp['anahtar'] !== '' ? 'kayıtlı; değiştirmek için yaz' : 'github_pat_...' ?>" spellcheck="false" autocomplete="new-password"<?= $kilit ?>></label>
+        <div class="lab-dugmeler"><button type="submit" class="btn"<?= $kilit ?>>Kaydet ve dene</button>
+        <?php if ($dp && $dp['anahtar'] !== ''): ?><button type="submit" name="sil" value="1" class="btn secondary"<?= $kilit ?>>Anahtarı sil</button><?php endif; ?></div>
+        <p class="lab-soluk">Depoyu kaldırmak için Depo alanını boşaltıp kaydet.</p>
+    </form>
     <form method="post" class="lab-form lab-satir" onsubmit="return confirm('Çalışan sunucu Bengi ile konuşamaz hale gelir. Emin misin?')">
         <?= csrf_input() ?><input type="hidden" name="islem" value="sir_yenile"><input type="hidden" name="sekme" value="kur">
         <p class="lab-soluk">Laboratuvar sırrı: <?= lab_sir() !== '' ? 'üretildi (sunucuda ve Bengi\'de duruyor, burada gösterilmez)' : 'henüz üretilmedi; ilk komutla üretilir' ?>. Sızdığını düşünürsen yenile; sonra sunucuyu yeni komutla yeniden kurman gerekir.</p>
@@ -553,6 +602,20 @@ $kip = lab_kip();
         <p><b><?= e(number_format((float)$kr['kalan'], 0, ',', '.')) ?></b> kredi kaldı (tahmini) · <?= $kr['kalan_saat'] !== null ? e((string)$kr['kalan_saat']) . ' saat' : '' ?></p>
         <p class="lab-soluk">Pencere bitişi: <?= $pn['bitis'] ? e(date('d.m.Y H:i', strtotime($pn['bitis']))) : 'kurulum başlayınca' ?></p></section>
 </div>
+<?php $dp = lab_depo(); $sg = lab_son_guncelleme(); $ks = lab_ayar('lab_kod_sha'); ?>
+<section class="lab-kart"><h2>Kod</h2>
+    <p><?= $dp ? 'Depo: <b>' . e($dp['ad']) . '</b> (' . e($dp['dal']) . ')' : 'Sunucu kodu Bengi\'deki kopyadan geliyor (kod deposu ayarlı değil).' ?>
+        <?= $ks !== '' ? '· sunucudaki kod <code>' . e(substr($ks, 0, 7)) . '</code>' : '' ?></p>
+    <?php if ($sg): ?><p class="lab-soluk">Son güncelleme (<?= e(date('d.m.Y H:i', strtotime($sg['zaman']))) ?>): <?= e($sg['mesaj']) ?></p><?php endif; ?>
+    <?php if ($dp): ?>
+    <form method="post" onsubmit="return confirm('Sunucu kodu depodan çekip değişen parçaları yeniden kuracak; ajan yeniden başlarsa açık sohbetler bir iki dakika bekler. Başlatılsın mı?')">
+        <?= csrf_input() ?><input type="hidden" name="islem" value="guncelle"><input type="hidden" name="sekme" value="durum">
+        <button type="submit" class="btn"<?= $kilit ?><?= $gpu['acik'] ? '' : ' title="Sunucu kapalı görünüyor; istek bir saat bekler"' ?>>Depodan güncelle</button></form>
+    <p class="lab-soluk">Sunucu isteği bir dakika içinde alır. Kurulum çalışıyorsa bitince alır; bir saat içinde alınmazsa istek düşer.</p>
+    <?php else: ?>
+    <p class="lab-soluk">Kod deposunu Kur > Gelişmiş'ten ayarlayınca burada <b>Depodan güncelle</b> düğmesi çıkar.</p>
+    <?php endif; ?>
+</section>
 
 <?php elseif ($sekme === 'erisim'):
     $oncelikliId = (int)lab_ayar('lab_oncelikli_id');

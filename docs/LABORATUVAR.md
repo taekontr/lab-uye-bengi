@@ -91,6 +91,7 @@ Gövde en çok 4 MB (paylaşımlı barındırma); büyük eşitleme parça parç
 | `bekleyen_dosyalar` | `{}` | `{ok, dosyalar: [{id, user_id, proje, ad, boyut, tur, sha256}]}` |
 | `dosya_alindi` | `{id}` | `{ok}` (Bengi kendi kopyasını tutar, durumu `gpu` yapar) |
 | `kapanis` | `{asama: basladi\|tamam}` | `{ok}` |
+| `guncelleme` | `{sha}` (gözcü her dakika; sunucudaki kodun commit'i) | `{ok, guncelle: null \| {id, depo: {ad, dal, anahtar}}}` |
 
 `GET {BENGI}/laboratuvar/kopru.php?eylem=dosya_indir&id=N&zaman=T&imza=hex(hmac(T + "\nindir:" + id))` dosyanın
 baytlarını döner (Range destekli olması gerekmez; 200 MB'a kadar).
@@ -277,6 +278,21 @@ Geliştirmede (GPU yok) `modeller.ana.url` herhangi bir OpenAI uyumlu uç (NVIDI
 3. Betik `/opt/bengi-lab/` altına açar ve `kurulum/kur.sh`'yi çalıştırır; her adım `adim` olarak Bengi'ye gider.
 4. Sağlık testi geçince `adres` + `adim saglik tamam`; Bengi `ozellik_laboratuvar` bayrağını açar.
 
+### Kod deposu (sunucu kodu GitHub'dan)
+
+Yönetim > Laboratuvar > Kur > Gelişmiş > Kod deposu: `sahip/depo`, dal ve gizli depo için okuma anahtarı
+(`lab_depo`, `lab_depo_dal`, `lab_depo_anahtar`). Depo düzeni `taekontr/lab-uye-bengi` gibi: kökte `sunucu/`
+(bu repodaki `laboratuvar/sunucu/` ile aynı).
+
+- Ayarlıysa `kur.php`'nin betiği kodu önce GitHub'dan indirir (`/repos/<ad>/tarball/<dal>`, `sunucu/` klasörü,
+  testler ve bağlantılar hariç); indiremezse gömülü Bengi kopyasını açar. `ayar.json`'a `depo` yazılır.
+- Durum > Kod > **Depodan güncelle**: `lab_guncelle` isteği. Gözcü her dakika köprüye `guncelleme` sorar; istek
+  varsa depo bilgisini `ayar.json`'a (kalıcı ek) yazar ve `kurulum/depo.py guncelle`'yi `bengi-lab-guncelle`
+  systemd birimi olarak başlatır. `depo.py` son commit'i indirir, dosyaları `os.replace` ile yerine koyar,
+  `durum/kurulum.json`'a `kod` yazar, `adim guncelleme` bildirir ve `kur.sh`'yi çalıştırır (imzası değişen adımlar
+  yeniden kurulur, sağlık testi koşar). İstek bir saat içinde alınmazsa düşer. Kurulum çalışırken gözcü sormaz.
+- Bengi'nin PHP sayfaları (`bengi/`) bu yoldan güncellenmez; onlar ana depodan Plesk ile gelir.
+
 ## Gece modu
 
 Görev: hedef, sınırlar, bitti ölçütü, durma kuralları (varsayılan: aynı hata 3 kez, 45 dk sonuç defterine bir şey girmemesi,
@@ -401,7 +417,8 @@ Eser asıl GPU'dan önce 24 GB'lık bir sunucuda bağlantıyı ve odayı uçtan 
 - `llamacpp`: ana model `llama-server` (resmi `ghcr.io/ggml-org/llama.cpp:server-cuda13` ya da `server-cuda`, sürücünün CUDA'sına göre)
   ile GGUF'tan açılır; derleme yok. `modeller.json > gguf`: adaylar (sansürsüz Huihui GGUF, sonra unsloth), nicem sırası
   (Q8_0 → Q4), kalan VRAM'e en az 32K yuva bağlamıyla sığan en kaliteli dosya seçilir. Yuva sayısı (`-np`) bağlam
-  yettikçe 4'e kadar. Koruma, gömme (ve asıl kipte ispat, OCR) vLLM'de derlemesiz kalır. Ajan için
+  yettikçe 4'e kadar. Koruma ve gömme işlemcide llama.cpp ile çalışır (`gguf > islemci`, imaj `llama.cpp:server`, `-ngl 0`);
+  GPU'da tek süreç kalır (Hostinger'ın haishare GPU sırası birden çok süreci bekletiyordu). Asıl kipte ispat ve OCR vLLM'de. Ajan için
   `modeller.ana.sunucu_baglam` ve `oncelik_destek=false` yazılır. Görsel (mmproj) şimdilik yok.
 - `vllm_hizli`: bütün vLLM servisleri `--enforce-eager` (torch.compile ve CUDA grafikleri yok).
 - `vllm`: tam (ilk açılışta derleme; önbellek `onbellek/vllm`'de kalır).
